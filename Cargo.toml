@@ -1,0 +1,17 @@
+[workspace]
+members = ["crates/*"]
+resolver = "3"
+
+[workspace.package]
+edition = "2024"
+license = "Apache-2.0"
+rust-version = "1.85"
+
+[workspace.dependencies]
+auto-sharder-core = { path = "crates/auto-sharder-core" }
+auto-sharder-resource = { path = "crates/auto-sharder-resource" }
+blake3 = "1.8"
+proptest = "1.9"
+
+[profile.test]
+debug = 1
