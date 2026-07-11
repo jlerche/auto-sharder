@@ -10,8 +10,8 @@ fn policy_consumes_fake_provider_snapshots_without_io() {
     let target = TargetId::new("payments").unwrap();
     let resources = vec![ResourceDescriptor {
         id: ResourceId::new("pod-a").unwrap(),
-        provider: ProviderKind::KubernetesPod,
-        routing: RoutingAddress::Unavailable,
+        provider: ProviderKind::KUBERNETES_POD,
+        routing: RoutingAddress::dns("pod-a.pods", 8080).unwrap(),
         state: ResourceState::Healthy,
         capacity: ResourceCapacity::unit(),
     }];

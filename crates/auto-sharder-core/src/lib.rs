@@ -29,7 +29,7 @@ pub use metrics::{
 pub use placement::{InitialPlacementConfig, InitialPlacementError, build_initial_assignment};
 pub use range::{KEYSPACE_END, SliceKey, SliceRange, SliceRangeError};
 pub use resource::{
-    ProviderKind, ResourceCapacity, ResourceCapacityError, ResourceDescriptor, ResourceState,
-    RoutingAddress,
+    ProviderKind, ProviderKindError, ResourceCapacity, ResourceCapacityError, ResourceDescriptor,
+    ResourceState, RoutingAddress, RoutingAddressError,
 };
-pub use slice::{Slice, SlicePolicyHints};
+pub use slice::{Slice, SlicePolicyHints, SlicePolicyHintsError};

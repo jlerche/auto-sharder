@@ -117,27 +117,28 @@ where
             .list_resources(target)?
             .into_iter()
             .find(|descriptor| &descriptor.id == resource)
-            .and_then(|descriptor| match descriptor.routing {
-                RoutingAddress::Unavailable => None,
-                routing => Some(routing),
-            }))
+            .map(|descriptor| descriptor.routing)
+            .filter(RoutingAddress::is_routable))
     }
 }
 
 fn map_pod<E>(pod: PodSnapshot) -> Result<ResourceDescriptor, KubernetesProviderError<E>> {
-    let state = if pod.deleting || pod.draining {
-        ResourceState::Draining
-    } else {
-        match pod.phase {
-            PodPhase::Pending | PodPhase::Unknown => ResourceState::Initializing,
-            PodPhase::Running if pod.ready => ResourceState::Healthy,
-            PodPhase::Running | PodPhase::Succeeded | PodPhase::Failed => ResourceState::Unhealthy,
-        }
+    let has_routing = pod
+        .routing
+        .as_ref()
+        .is_some_and(RoutingAddress::is_routable);
+    let state = match pod.phase {
+        PodPhase::Pending | PodPhase::Unknown => ResourceState::Initializing,
+        PodPhase::Running if !pod.ready => ResourceState::Unhealthy,
+        PodPhase::Running if !has_routing => ResourceState::Initializing,
+        PodPhase::Running if pod.deleting || pod.draining => ResourceState::Draining,
+        PodPhase::Running => ResourceState::Healthy,
+        PodPhase::Succeeded | PodPhase::Failed => ResourceState::Unhealthy,
     };
     Ok(ResourceDescriptor {
         id: ResourceId::new(pod.uid).map_err(KubernetesProviderError::InvalidResourceId)?,
-        provider: ProviderKind::KubernetesPod,
-        routing: pod.routing.unwrap_or(RoutingAddress::Unavailable),
+        provider: ProviderKind::KUBERNETES_POD,
+        routing: pod.routing.unwrap_or(RoutingAddress::UNAVAILABLE),
         state,
         capacity: pod.capacity,
     })

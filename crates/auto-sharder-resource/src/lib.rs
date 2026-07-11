@@ -115,7 +115,8 @@ impl ResourceProvider for FakeResourceProvider {
             .ok_or_else(|| FakeProviderError::UnknownTarget(target.clone()))?
             .iter()
             .find(|descriptor| &descriptor.id == resource)
-            .map(|descriptor| descriptor.routing.clone()))
+            .map(|descriptor| descriptor.routing.clone())
+            .filter(RoutingAddress::is_routable))
     }
 }
 

@@ -9,8 +9,8 @@ use auto_sharder_core::{
 fn resource(name: &str) -> ResourceDescriptor {
     ResourceDescriptor {
         id: ResourceId::new(name).unwrap(),
-        provider: ProviderKind::KubernetesPod,
-        routing: RoutingAddress::Unavailable,
+        provider: ProviderKind::KUBERNETES_POD,
+        routing: RoutingAddress::dns(format!("{name}.pods"), 8080).unwrap(),
         state: ResourceState::Healthy,
         capacity: ResourceCapacity::unit(),
     }

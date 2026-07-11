@@ -24,6 +24,13 @@ cargo llvm-cov --workspace --all-targets --fail-under-lines 80
 cargo build --workspace
 ```
 
+CI also verifies the declared minimum supported Rust version:
+
+```sh
+rustup toolchain install 1.85.0 --profile minimal
+cargo +1.85.0 check --workspace --locked
+```
+
 For a local report:
 
 ```sh

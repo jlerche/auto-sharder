@@ -7,8 +7,8 @@ use auto_sharder_core::{
 fn resource(name: &str, state: ResourceState, capacity: f64) -> ResourceDescriptor {
     ResourceDescriptor {
         id: ResourceId::new(name).unwrap(),
-        provider: ProviderKind::KubernetesPod,
-        routing: RoutingAddress::Unavailable,
+        provider: ProviderKind::KUBERNETES_POD,
+        routing: RoutingAddress::dns(format!("{name}.pods"), 8080).unwrap(),
         state,
         capacity: ResourceCapacity::new(None, capacity, Default::default()).unwrap(),
     }
@@ -110,9 +110,12 @@ fn one_resource_and_insufficient_replica_resources_are_explicit() {
 }
 
 #[test]
-fn only_healthy_resources_are_selected() {
+fn only_eligible_resources_are_selected() {
+    let mut healthy_without_routing = resource("unroutable", ResourceState::Healthy, 1.0);
+    healthy_without_routing.routing = RoutingAddress::UNAVAILABLE;
     let resources = vec![
         resource("healthy", ResourceState::Healthy, 1.0),
+        healthy_without_routing,
         resource("draining", ResourceState::Draining, 1.0),
         resource("unhealthy", ResourceState::Unhealthy, 1.0),
         resource("initializing", ResourceState::Initializing, 1.0),
@@ -167,8 +170,8 @@ fn max_load_hint_contributes_to_effective_capacity() {
     let resources = vec![
         ResourceDescriptor {
             id: ResourceId::new("large").unwrap(),
-            provider: ProviderKind::KubernetesPod,
-            routing: RoutingAddress::Unavailable,
+            provider: ProviderKind::KUBERNETES_POD,
+            routing: RoutingAddress::dns("large.pods", 8080).unwrap(),
             state: ResourceState::Healthy,
             capacity: ResourceCapacity::new(Some(Load::new(2.0).unwrap()), 1.0, Default::default())
                 .unwrap(),
@@ -198,7 +201,7 @@ fn invalid_or_empty_inputs_return_typed_errors() {
     let target = TargetId::new("payments").unwrap();
     assert!(matches!(
         build_initial_assignment(target.clone(), Generation::new(1), &[], config(4, 1, 1)),
-        Err(InitialPlacementError::NoHealthyResources { discovered: 0 })
+        Err(InitialPlacementError::NoEligibleResources { discovered: 0 })
     ));
     let draining = [resource("pod-a", ResourceState::Draining, 1.0)];
     assert!(matches!(
@@ -208,7 +211,18 @@ fn invalid_or_empty_inputs_return_typed_errors() {
             &draining,
             config(4, 1, 1)
         ),
-        Err(InitialPlacementError::NoHealthyResources { discovered: 1 })
+        Err(InitialPlacementError::NoEligibleResources { discovered: 1 })
+    ));
+    let mut unroutable = resource("pod-a", ResourceState::Healthy, 1.0);
+    unroutable.routing = RoutingAddress::UNAVAILABLE;
+    assert!(matches!(
+        build_initial_assignment(
+            target.clone(),
+            Generation::new(1),
+            std::slice::from_ref(&unroutable),
+            config(4, 1, 1)
+        ),
+        Err(InitialPlacementError::NoEligibleResources { discovered: 1 })
     ));
     let healthy = resource("pod-a", ResourceState::Healthy, 1.0);
     assert!(matches!(

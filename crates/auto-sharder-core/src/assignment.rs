@@ -66,12 +66,17 @@ pub struct Assignment {
 }
 
 impl Assignment {
+    /// Creates an assignment with slices ordered by range.
+    ///
+    /// Resource membership and keyspace invariants are checked separately by
+    /// [`Self::validate`].
     pub fn new(
         target_id: TargetId,
         generation: Generation,
-        slices: Vec<Slice>,
+        mut slices: Vec<Slice>,
         provenance: AssignmentProvenance,
     ) -> Self {
+        slices.sort_by_key(Slice::range);
         Self {
             target_id,
             generation,
@@ -138,14 +143,11 @@ impl Assignment {
                 ));
             }
         }
-        let eligible_count = match mode {
-            ValidationMode::SteadyState => resources
-                .iter()
-                .filter(|resource| resource.state.is_eligible())
-                .count(),
-            ValidationMode::TransitionDiagnostics => resources.len(),
-        };
-        let required_replicas = constraints.min_replicas.min(eligible_count);
+        let healthy_count = resources
+            .iter()
+            .filter(|resource| resource.is_eligible())
+            .count();
+        let required_replicas = constraints.min_replicas.min(healthy_count);
 
         let mut expected_start = 0_u128;
         for (index, slice) in self.slices.iter().enumerate() {
@@ -183,6 +185,12 @@ impl Assignment {
                         slice_index: index,
                         resource_id: resource_id.clone(),
                         state: resource.state,
+                    });
+                }
+                if mode == ValidationMode::SteadyState && !resource.routing.is_routable() {
+                    return Err(AssignmentValidationError::UnroutableResource {
+                        slice_index: index,
+                        resource_id: resource_id.clone(),
                     });
                 }
             }
@@ -242,6 +250,10 @@ pub enum AssignmentValidationError {
         slice_index: usize,
         resource_id: ResourceId,
         state: ResourceState,
+    },
+    UnroutableResource {
+        slice_index: usize,
+        resource_id: ResourceId,
     },
     TooFewReplicas {
         slice_index: usize,
@@ -308,6 +320,13 @@ impl fmt::Display for AssignmentValidationError {
                 formatter,
                 "slice {slice_index} assigns ineligible resource {resource_id} in state {state:?}"
             ),
+            Self::UnroutableResource {
+                slice_index,
+                resource_id,
+            } => write!(
+                formatter,
+                "slice {slice_index} assigns resource {resource_id} without a routable address"
+            ),
             Self::TooFewReplicas {
                 slice_index,
                 actual,
@@ -344,8 +363,9 @@ mod tests {
     fn resource(name: &str, state: ResourceState) -> ResourceDescriptor {
         ResourceDescriptor {
             id: ResourceId::new(name).unwrap(),
-            provider: ProviderKind::KubernetesPod,
-            routing: RoutingAddress::Socket(SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 80)),
+            provider: ProviderKind::KUBERNETES_POD,
+            routing: RoutingAddress::socket(SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 80))
+                .unwrap(),
             state,
             capacity: ResourceCapacity::unit(),
         }
@@ -421,6 +441,21 @@ mod tests {
     }
 
     #[test]
+    fn constructor_canonicalizes_slice_and_replica_order() {
+        let left = slice(0, 10, &["b", "a"]);
+        let right = slice(10, crate::KEYSPACE_END, &["b", "a"]);
+        let assignment = assignment(vec![right, left]);
+
+        assert_eq!(assignment.slices()[0].range().start(), SliceKey::MIN);
+        for slice in assignment.slices() {
+            assert_eq!(
+                slice.assigned_resources(),
+                &[ResourceId::new("a").unwrap(), ResourceId::new("b").unwrap()]
+            );
+        }
+    }
+
+    #[test]
     fn generation_increment_handles_exhaustion() {
         assert_eq!(Generation::new(2).next(), Some(Generation::new(3)));
         assert_eq!(Generation::new(u64::MAX).next(), None);
@@ -490,6 +525,16 @@ mod tests {
             ),
             Err(AssignmentValidationError::IneligibleResource { .. })
         ));
+        let mut unroutable = healthy.clone();
+        unroutable.routing = RoutingAddress::UNAVAILABLE;
+        assert!(matches!(
+            assignment(vec![slice(0, crate::KEYSPACE_END, &["a"])]).validate(
+                std::slice::from_ref(&unroutable),
+                constraints,
+                ValidationMode::SteadyState
+            ),
+            Err(AssignmentValidationError::UnroutableResource { .. })
+        ));
         assignment(vec![slice(0, crate::KEYSPACE_END, &["b"])])
             .validate(
                 std::slice::from_ref(&draining),
@@ -540,6 +585,22 @@ mod tests {
                 &[],
                 ReplicaConstraints::new(1, 2),
                 ValidationMode::SteadyState,
+            )
+            .unwrap();
+    }
+
+    #[test]
+    fn transition_minimum_depends_on_healthy_capacity_not_diagnostic_entries() {
+        let resources = [
+            resource("healthy", ResourceState::Healthy),
+            resource("draining", ResourceState::Draining),
+            resource("removed", ResourceState::Removed),
+        ];
+        assignment(vec![slice(0, crate::KEYSPACE_END, &["healthy"])])
+            .validate(
+                &resources,
+                ReplicaConstraints::new(3, 3),
+                ValidationMode::TransitionDiagnostics,
             )
             .unwrap();
     }

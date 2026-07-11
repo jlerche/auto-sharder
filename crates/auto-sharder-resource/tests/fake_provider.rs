@@ -12,11 +12,12 @@ use auto_sharder_resource::{
 fn descriptor() -> ResourceDescriptor {
     ResourceDescriptor {
         id: ResourceId::new("pod-uid-a").unwrap(),
-        provider: ProviderKind::KubernetesPod,
-        routing: RoutingAddress::Socket(SocketAddr::new(
+        provider: ProviderKind::KUBERNETES_POD,
+        routing: RoutingAddress::socket(SocketAddr::new(
             IpAddr::V4(Ipv4Addr::new(10, 0, 0, 1)),
             8080,
-        )),
+        ))
+        .unwrap(),
         state: ResourceState::Healthy,
         capacity: ResourceCapacity::unit(),
     }
@@ -51,6 +52,10 @@ fn fake_provider_lists_watches_and_resolves() {
         provider.resolve(&target, &resource.id).unwrap(),
         Some(resource.routing.clone())
     );
+    let mut unavailable = resource.clone();
+    unavailable.routing = RoutingAddress::UNAVAILABLE;
+    provider.set_resources(target.clone(), vec![unavailable]);
+    assert_eq!(provider.resolve(&target, &resource.id).unwrap(), None);
     let first = provider.watch_resources(&target, None).unwrap();
     assert_eq!(first.cursor.as_str(), "1");
     assert_eq!(

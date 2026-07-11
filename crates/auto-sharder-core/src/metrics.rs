@@ -79,7 +79,7 @@ pub fn assignment_metrics(
 
     let normalized_loads = descriptors
         .values()
-        .filter(|resource| resource.state.is_eligible())
+        .filter(|resource| resource.is_eligible())
         .map(|resource| {
             let load = resource_metrics[&resource.id].estimated_load.get();
             let capacity = effective_capacity(resource);

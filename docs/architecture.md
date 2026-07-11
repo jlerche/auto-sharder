@@ -21,7 +21,8 @@ list/watch interface without changing placement policy.
   labels of at most 63 bytes.
 - **Resource**: a process capable of serving one Target's keys. Kubernetes Pods
   are the first resource kind. `ResourceId` is opaque provider-stable identity;
-  for Pods it is the Pod UID, never an address.
+  for Pods it is the Pod UID, never an address. A Resource is eligible for new
+  assignments only while it is both healthy and routable.
 - **SliceKey**: a point in the full ordered `u64` domain. Application bytes map
   to it using the first eight bytes of a BLAKE3 digest interpreted big-endian.
   This exact mapping is a cross-client compatibility contract.
@@ -74,10 +75,10 @@ A valid steady-state Assignment:
 
 1. covers `[0, 2^64)` exactly with ordered, non-empty, non-overlapping Slices;
 2. uses no duplicate Resource within a Slice;
-3. has at least `min_replicas` when that many healthy Resources exist, otherwise
-   assigns every available healthy Resource;
+3. has at least `min_replicas` when that many healthy, routable Resources exist,
+   otherwise assigns every available eligible Resource;
 4. never exceeds `max_replicas`;
-5. assigns only healthy Resources; and
+5. assigns only healthy Resources with valid routing metadata; and
 6. is identical for identical logical input, independent of input collection
    order where the API does not define order as meaningful.
 

@@ -15,7 +15,7 @@ pub struct InitialPlacementConfig {
     pub replicas: ReplicaConstraints,
 }
 
-/// Builds a deterministic initial Assignment from the healthy resource set.
+/// Builds a deterministic initial Assignment from healthy, routable resources.
 ///
 /// Input resource order is not significant. Resources are ordered by identity,
 /// and equal-sized slices are assigned using capacity-normalized least-loaded
@@ -37,23 +37,23 @@ pub fn build_initial_assignment(
         }
     }
 
-    let mut healthy = resources
+    let mut eligible = resources
         .iter()
-        .filter(|resource| resource.state.is_eligible())
+        .filter(|resource| resource.is_eligible())
         .collect::<Vec<_>>();
-    healthy.sort_by(|left, right| left.id.cmp(&right.id));
-    if healthy.is_empty() {
-        return Err(InitialPlacementError::NoHealthyResources {
+    eligible.sort_by(|left, right| left.id.cmp(&right.id));
+    if eligible.is_empty() {
+        return Err(InitialPlacementError::NoEligibleResources {
             discovered: resources.len(),
         });
     }
 
-    let replica_count = config.replicas.min_replicas.min(healthy.len());
-    let weights = healthy
+    let replica_count = config.replicas.min_replicas.min(eligible.len());
+    let weights = eligible
         .iter()
         .map(|resource| effective_capacity(resource))
         .collect::<Vec<_>>();
-    let mut assigned_counts = vec![0_usize; healthy.len()];
+    let mut assigned_counts = vec![0_usize; eligible.len()];
     let mut slices = Vec::with_capacity(config.initial_slice_count);
 
     for index in 0..config.initial_slice_count {
@@ -66,23 +66,22 @@ pub fn build_initial_assignment(
         let mut selected_indices = Vec::with_capacity(replica_count);
 
         for _ in 0..replica_count {
-            let selected = (0..healthy.len())
+            let selected = (0..eligible.len())
                 .filter(|candidate| !selected_indices.contains(candidate))
                 .min_by(|left, right| {
                     normalized_load(assigned_counts[*left], weights[*left])
                         .total_cmp(&normalized_load(assigned_counts[*right], weights[*right]))
-                        .then_with(|| healthy[*left].id.cmp(&healthy[*right].id))
+                        .then_with(|| eligible[*left].id.cmp(&eligible[*right].id))
                 })
                 .ok_or(InitialPlacementError::InternalSelectionFailure)?;
             selected_indices.push(selected);
             assigned_counts[selected] += 1;
         }
 
-        let mut assigned_resources = selected_indices
+        let assigned_resources = selected_indices
             .into_iter()
-            .map(|selected| healthy[selected].id.clone())
+            .map(|selected| eligible[selected].id.clone())
             .collect::<Vec<_>>();
-        assigned_resources.sort();
         let uniform_load = Load::new(range.keyspace_fraction())
             .map_err(InitialPlacementError::InvalidGeneratedLoad)?;
         slices.push(Slice::new(
@@ -102,7 +101,7 @@ pub fn build_initial_assignment(
             reason: "initial deterministic placement".to_owned(),
             input_generation: None,
             attributes: BTreeMap::from([
-                ("healthy_resources".to_owned(), healthy.len().to_string()),
+                ("eligible_resources".to_owned(), eligible.len().to_string()),
                 (
                     "initial_slice_count".to_owned(),
                     config.initial_slice_count.to_string(),
@@ -154,7 +153,7 @@ pub enum InitialPlacementError {
     InvalidSliceCount(usize),
     InvalidReplicaConstraints(ReplicaConstraints),
     DuplicateResourceId(ResourceId),
-    NoHealthyResources { discovered: usize },
+    NoEligibleResources { discovered: usize },
     InvalidGeneratedRange(SliceRangeError),
     InvalidGeneratedLoad(LoadError),
     GeneratedBoundaryOutsideKeyspace(u128),
@@ -177,9 +176,9 @@ impl fmt::Display for InitialPlacementError {
                 constraints.min_replicas, constraints.max_replicas
             ),
             Self::DuplicateResourceId(id) => write!(formatter, "duplicate resource identity {id}"),
-            Self::NoHealthyResources { discovered } => write!(
+            Self::NoEligibleResources { discovered } => write!(
                 formatter,
-                "initial placement requires a healthy resource; discovered {discovered} total"
+                "initial placement requires a healthy, routable resource; discovered {discovered} total"
             ),
             Self::InvalidGeneratedRange(error) => {
                 write!(

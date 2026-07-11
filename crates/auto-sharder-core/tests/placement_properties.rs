@@ -9,8 +9,8 @@ fn resources(count: usize) -> Vec<ResourceDescriptor> {
     (0..count)
         .map(|index| ResourceDescriptor {
             id: ResourceId::new(format!("pod-{index:02}")).unwrap(),
-            provider: ProviderKind::KubernetesPod,
-            routing: RoutingAddress::Unavailable,
+            provider: ProviderKind::KUBERNETES_POD,
+            routing: RoutingAddress::dns(format!("pod-{index:02}.pods"), 8080).unwrap(),
             state: ResourceState::Healthy,
             capacity: ResourceCapacity::new(None, (index % 3 + 1) as f64, Default::default())
                 .unwrap(),

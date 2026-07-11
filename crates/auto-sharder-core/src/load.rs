@@ -31,24 +31,100 @@ impl Load {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct SliceLoad {
-    pub range: SliceRange,
-    pub measured: Load,
+    range: SliceRange,
+    measured: Load,
     /// Includes work rejected or throttled before it was served.
-    pub offered: Load,
+    offered: Load,
+}
+
+impl SliceLoad {
+    pub fn new(range: SliceRange, measured: Load, offered: Load) -> Result<Self, LoadError> {
+        validate_offered_load(measured, offered)?;
+        Ok(Self {
+            range,
+            measured,
+            offered,
+        })
+    }
+
+    pub const fn range(&self) -> SliceRange {
+        self.range
+    }
+
+    pub const fn measured(&self) -> Load {
+        self.measured
+    }
+
+    pub const fn offered(&self) -> Load {
+        self.offered
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct ResourceLoad {
-    pub resource_id: ResourceId,
-    pub measured: Load,
-    pub offered: Load,
+    resource_id: ResourceId,
+    measured: Load,
+    offered: Load,
+}
+
+impl ResourceLoad {
+    pub fn new(resource_id: ResourceId, measured: Load, offered: Load) -> Result<Self, LoadError> {
+        validate_offered_load(measured, offered)?;
+        Ok(Self {
+            resource_id,
+            measured,
+            offered,
+        })
+    }
+
+    pub fn resource_id(&self) -> &ResourceId {
+        &self.resource_id
+    }
+
+    pub const fn measured(&self) -> Load {
+        self.measured
+    }
+
+    pub const fn offered(&self) -> Load {
+        self.offered
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct KeyLoadSample {
-    pub key: SliceKey,
-    pub measured: Load,
-    pub offered: Load,
+    key: SliceKey,
+    measured: Load,
+    offered: Load,
+}
+
+impl KeyLoadSample {
+    pub fn new(key: SliceKey, measured: Load, offered: Load) -> Result<Self, LoadError> {
+        validate_offered_load(measured, offered)?;
+        Ok(Self {
+            key,
+            measured,
+            offered,
+        })
+    }
+
+    pub const fn key(&self) -> SliceKey {
+        self.key
+    }
+
+    pub const fn measured(&self) -> Load {
+        self.measured
+    }
+
+    pub const fn offered(&self) -> Load {
+        self.offered
+    }
+}
+
+fn validate_offered_load(measured: Load, offered: Load) -> Result<(), LoadError> {
+    if offered < measured {
+        return Err(LoadError::OfferedBelowMeasured { measured, offered });
+    }
+    Ok(())
 }
 
 /// One logical reporting window. Time boundaries are supplied by the runtime.
@@ -72,6 +148,9 @@ pub struct BalancingHints {
 
 impl BalancingHints {
     pub fn validate(&self) -> Result<(), LoadError> {
+        if self.max_load_hint.is_some_and(|load| load == Load::ZERO) {
+            return Err(LoadError::InvalidMaxLoadHint);
+        }
         if !self.imbalance_tolerance.is_finite() || self.imbalance_tolerance < 0.0 {
             return Err(LoadError::InvalidImbalanceTolerance(
                 self.imbalance_tolerance,
@@ -103,6 +182,8 @@ pub struct CapacityHints {
 #[derive(Clone, Debug, PartialEq)]
 pub enum LoadError {
     InvalidLoad(f64),
+    OfferedBelowMeasured { measured: Load, offered: Load },
+    InvalidMaxLoadHint,
     InvalidImbalanceTolerance(f64),
     InvalidReplicaBounds { minimum: usize, maximum: usize },
     InvalidChurnBudget(f64),
@@ -115,6 +196,15 @@ impl fmt::Display for LoadError {
                 formatter,
                 "load must be finite and non-negative, got {value}"
             ),
+            Self::OfferedBelowMeasured { measured, offered } => write!(
+                formatter,
+                "offered load {} must be at least measured load {}",
+                offered.get(),
+                measured.get()
+            ),
+            Self::InvalidMaxLoadHint => {
+                write!(formatter, "maximum load hint must be positive when present")
+            }
             Self::InvalidImbalanceTolerance(value) => write!(
                 formatter,
                 "imbalance tolerance must be finite and non-negative, got {value}"
@@ -185,6 +275,9 @@ mod tests {
             Err(LoadError::InvalidImbalanceTolerance(_))
         ));
         invalid = hints();
+        invalid.max_load_hint = Some(Load::ZERO);
+        assert_eq!(invalid.validate(), Err(LoadError::InvalidMaxLoadHint));
+        invalid = hints();
         invalid.min_replicas = 4;
         assert!(matches!(
             invalid.validate(),
@@ -195,6 +288,42 @@ mod tests {
         assert!(matches!(
             invalid.validate(),
             Err(LoadError::InvalidChurnBudget(_))
+        ));
+    }
+
+    #[test]
+    fn load_reports_require_offered_load_to_include_measured_load() {
+        let measured = Load::new(4.0).unwrap();
+        let offered = Load::new(6.0).unwrap();
+        let range = SliceRange::full();
+        let slice = SliceLoad::new(range, measured, offered).unwrap();
+        assert_eq!(slice.range(), range);
+        assert_eq!(slice.measured(), measured);
+        assert_eq!(slice.offered(), offered);
+
+        let resource_id = ResourceId::new("pod-a").unwrap();
+        let resource = ResourceLoad::new(resource_id.clone(), measured, offered).unwrap();
+        assert_eq!(resource.resource_id(), &resource_id);
+        assert_eq!(resource.measured(), measured);
+        assert_eq!(resource.offered(), offered);
+
+        let key = SliceKey::new(42);
+        let sample = KeyLoadSample::new(key, measured, offered).unwrap();
+        assert_eq!(sample.key(), key);
+        assert_eq!(sample.measured(), measured);
+        assert_eq!(sample.offered(), offered);
+
+        assert!(matches!(
+            SliceLoad::new(range, offered, measured),
+            Err(LoadError::OfferedBelowMeasured { .. })
+        ));
+        assert!(matches!(
+            ResourceLoad::new(resource_id, offered, measured),
+            Err(LoadError::OfferedBelowMeasured { .. })
+        ));
+        assert!(matches!(
+            KeyLoadSample::new(key, offered, measured),
+            Err(LoadError::OfferedBelowMeasured { .. })
         ));
     }
 }

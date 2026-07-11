@@ -13,8 +13,9 @@ use proptest::prelude::*;
 fn resource() -> ResourceDescriptor {
     ResourceDescriptor {
         id: ResourceId::new("pod-a").unwrap(),
-        provider: ProviderKind::KubernetesPod,
-        routing: RoutingAddress::Socket(SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 80)),
+        provider: ProviderKind::KUBERNETES_POD,
+        routing: RoutingAddress::socket(SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 80))
+            .unwrap(),
         state: ResourceState::Healthy,
         capacity: ResourceCapacity::unit(),
     }
