@@ -48,6 +48,8 @@ scenario tests.
 - Pure unit tests live beside their modules.
 - Crate integration and scenario tests live under each crate's `tests/`.
 - Assignment/placement scenarios live under `auto-sharder-core/tests/`.
+- Policy scenarios cover lifecycle repair, replica bounds, churn budgets,
+  capacity-aware balancing, cold merges, hot splits, and hot-key isolation.
 - Membership/load simulations live under `auto-sharder-sim/tests/`.
 - Property tests generate partitions and placement inputs to check invariants.
 - Provider policy tests use `FakeResourceProvider`; Kubernetes mapping tests use

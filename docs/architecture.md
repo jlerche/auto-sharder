@@ -94,6 +94,49 @@ tolerance shape and remains meaningful for heterogeneous Resources. Until
 replica-selection telemetry exists, baseline metrics assume a Slice's load is
 shared equally by its assigned replicas.
 
+## Reconciliation policy
+
+`auto_sharder_core::reconcile` is a pure policy function. Its complete inputs
+are the previous Assignment, target policy configuration, current Resource
+descriptors, and one LoadReport; its outputs are a proposed Assignment, typed
+warnings, and a deterministic decision trace. It performs no IO, reads no
+clock, uses no global state, and makes no random choices. Identical logical
+inputs therefore produce identical output regardless of Resource or load-report
+collection order.
+
+Reconciliation applies decisions in this order:
+
+1. offered Slice load and optional uniform load reservation;
+2. mandatory removal of missing, unhealthy, draining, or unroutable Resources,
+   followed by minimum/maximum replica repair;
+3. cold adjacent Slice merging, with a separate defragmentation budget when
+   one neighboring Slice must move to make assignments compatible;
+4. greedy balancing by the best imbalance-reduction-to-keyspace-churn ratio;
+   and
+5. deterministic midpoint splits and optional sampled hot-key isolation.
+
+Safety repair overrides the ordinary balancing churn budget because the output
+must remain a valid steady-state Assignment; the trace marks urgent drains and
+warnings report any required safety churn above the configured budget. Optional
+balancing is suppressed below the configured load-risk threshold or within the
+imbalance tolerance. Every evaluated candidate is recorded as accepted or with
+a typed rejection reason. Resource aggregate reports contribute a non-negative
+observed-load offset, while Slice reports provide the movable load estimate.
+Capacity is normalized using Resource capacity hints with a target-level
+fallback; known aggregate capacity produces an explicit warning when offered
+load cannot fit.
+
+Splitting happens after placement decisions and children inherit the exact
+replica set of their parent, so a split never changes ownership in its creation
+round. Sampled hot keys can be represented exactly as `[key, key + 1)`, including
+`u64::MAX` via the full-keyspace end sentinel. Multiple samples from one parent
+are isolated as one deterministic batch so their loads do not depend on report
+order, and later samples refresh an existing singleton so it can cool and merge.
+A later reconciliation may replicate that singleton when its load and available
+capacity justify it. The configured Slice cap bounds both ordinary splits and
+hot-key isolation. State transfer and strict ownership handoff remain outside
+the MVP.
+
 ## State, restart, and inspection
 
 The pure core owns no mutable global state. The future assigner will own current

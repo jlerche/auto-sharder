@@ -80,7 +80,7 @@ fn maps_pod_uid_routing_and_lifecycle() {
     assert_eq!(resources[2].routing, RoutingAddress::UNAVAILABLE);
     assert_eq!(resources[3].state, ResourceState::Draining);
     assert_eq!(resources[4].state, ResourceState::Unhealthy);
-    assert_eq!(resources[5].state, ResourceState::Unhealthy);
+    assert_eq!(resources[5].state, ResourceState::Draining);
     assert_eq!(resources[6].state, ResourceState::Initializing);
     assert_eq!(resources[7].state, ResourceState::Unhealthy);
     assert_eq!(resources[8].state, ResourceState::Draining);

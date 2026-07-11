@@ -252,4 +252,15 @@ fn invalid_or_empty_inputs_return_typed_errors() {
         ),
         Err(InitialPlacementError::DuplicateResourceId(_))
     ));
+    assert!(matches!(
+        build_initial_assignment(
+            TargetId::new("payments").unwrap(),
+            Generation::new(1),
+            std::slice::from_ref(&resource("pod-b", ResourceState::Healthy, 1.0)),
+            config(usize::MAX, 1, 1),
+        ),
+        Err(InitialPlacementError::SliceAllocationFailed {
+            requested: usize::MAX
+        })
+    ));
 }

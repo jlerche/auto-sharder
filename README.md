@@ -6,8 +6,10 @@ shape and borrows the control-plane/data-plane separation and balancing ideas
 from Google Slicer.
 
 The current implementation contains the pure domain model, resource-provider
-boundaries, Kubernetes Pod mapping, and deterministic initial placement. It has
-no database, consensus system, RPC framework, or async runtime.
+boundaries, Kubernetes Pod mapping, deterministic initial placement, and an
+IO-free reconciliation policy for lifecycle repair, balancing, merging, and
+hot-slice splitting. It has no database, consensus system, RPC framework, or
+async runtime.
 
 See [the architecture notes](docs/architecture.md) for terminology and MVP
 guarantees and [the development guide](docs/development.md) for local commands.

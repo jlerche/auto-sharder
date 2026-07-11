@@ -54,7 +54,12 @@ pub fn build_initial_assignment(
         .map(|resource| effective_capacity(resource))
         .collect::<Vec<_>>();
     let mut assigned_counts = vec![0_usize; eligible.len()];
-    let mut slices = Vec::with_capacity(config.initial_slice_count);
+    let mut slices = Vec::new();
+    slices
+        .try_reserve_exact(config.initial_slice_count)
+        .map_err(|_| InitialPlacementError::SliceAllocationFailed {
+            requested: config.initial_slice_count,
+        })?;
 
     for index in 0..config.initial_slice_count {
         let start = boundary(index, config.initial_slice_count)?;
@@ -151,6 +156,7 @@ fn normalized_load(assigned: usize, capacity: f64) -> f64 {
 #[derive(Clone, Debug, PartialEq)]
 pub enum InitialPlacementError {
     InvalidSliceCount(usize),
+    SliceAllocationFailed { requested: usize },
     InvalidReplicaConstraints(ReplicaConstraints),
     DuplicateResourceId(ResourceId),
     NoEligibleResources { discovered: usize },
@@ -170,6 +176,10 @@ impl fmt::Display for InitialPlacementError {
                     "initial slice count must be in 1..=2^64, got {count}"
                 )
             }
+            Self::SliceAllocationFailed { requested } => write!(
+                formatter,
+                "could not allocate storage for {requested} initial slices"
+            ),
             Self::InvalidReplicaConstraints(constraints) => write!(
                 formatter,
                 "replica constraints require 1 <= minimum <= maximum, got {}..={}",

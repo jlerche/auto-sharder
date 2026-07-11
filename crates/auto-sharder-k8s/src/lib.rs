@@ -129,9 +129,9 @@ fn map_pod<E>(pod: PodSnapshot) -> Result<ResourceDescriptor, KubernetesProvider
         .is_some_and(RoutingAddress::is_routable);
     let state = match pod.phase {
         PodPhase::Pending | PodPhase::Unknown => ResourceState::Initializing,
+        PodPhase::Running if pod.deleting || pod.draining => ResourceState::Draining,
         PodPhase::Running if !pod.ready => ResourceState::Unhealthy,
         PodPhase::Running if !has_routing => ResourceState::Initializing,
-        PodPhase::Running if pod.deleting || pod.draining => ResourceState::Draining,
         PodPhase::Running => ResourceState::Healthy,
         PodPhase::Succeeded | PodPhase::Failed => ResourceState::Unhealthy,
     };
